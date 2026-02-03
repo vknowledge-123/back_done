@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dhan 1m Breakout Backtester</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap');
+    html, body { height: 100%; }
+    body {
+      font-family: 'JetBrains Mono', monospace;
+      background:#030712;
+      color:#e5e7eb;
+      overflow-x: hidden;
+      zoom: 1.25;
+    }
+    .card { background: rgba(15,23,42,.65); border: 1px solid rgba(148,163,184,.18); }
+    .muted { color: rgba(148,163,184,.95); }
+    table { width: 100%; table-layout: fixed; }
+    th, td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid rgba(148,163,184,0.10); }
+    .spin { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg);} to { transform: rotate(360deg);} }
+    input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0; cursor: pointer; }
+    .pgbtn { border: 1px solid rgba(148,163,184,.25); }
+    .pgbtn-active { border-color: rgba(16,185,129,.9) !important; color: rgba(16,185,129,.95) !important; }
+    .dot { display:inline-block; width:10px; height:10px; border-radius:999px; }
+    .dot-green { background: rgba(16,185,129,0.95); }
+    .dot-red { background: rgba(244,63,94,0.95); }
+
+    .wraptable { table-layout: auto !important; }
+    .wraptable th, .wraptable td {
+      white-space: normal !important;
+      overflow: visible !important;
+      text-overflow: clip !important;
+      word-break: break-word;
+      line-height: 1.25;
+      vertical-align: top;
+    }
+  </style>
+</head>
+
+<body class="min-h-screen">
+  <div class="max-w-7xl mx-auto p-3 md:p-4 space-y-3 w-full">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between w-full">
+      <div class="flex items-center gap-2">
+        <i data-lucide="activity" class="w-5 h-5 text-emerald-500"></i>
+        <h1 class="text-sm md:text-base font-bold">Dhan 1m Breakout Backtester</h1>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="openCredBtn" class="text-[10px] bg-slate-800 border border-slate-600 px-3 py-1 rounded-lg font-bold flex items-center gap-2">
+          <i data-lucide="key" class="w-4 h-4"></i> Dhan Credentials
+        </button>
+        <div id="sessionBadge" class="text-[10px] px-2 py-1 rounded-full border border-slate-600 muted">Checking...</div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card rounded-2xl p-3 w-full">
+      <div class="flex flex-col md:flex-row md:items-end gap-2 w-full">
+
+        <div class="w-full md:w-[200px]">
+          <label class="text-[10px] muted">Start Date</label>
+          <div class="relative">
+            <input id="startDate" type="date" class="w-full bg-slate-900 border border-slate-700 px-2 py-1.5 pr-9 rounded-lg text-[11px]" />
+            <button type="button" id="startDateBtn" class="absolute right-2 top-1/2 -translate-y-1/2 muted hover:text-slate-200">
+              <i data-lucide="calendar" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="w-full md:w-[200px]">
+          <label class="text-[10px] muted">End Date</label>
+          <div class="relative">
+            <input id="endDate" type="date" class="w-full bg-slate-900 border border-slate-700 px-2 py-1.5 pr-9 rounded-lg text-[11px]" />
+            <button type="button" id="endDateBtn" class="absolute right-2 top-1/2 -translate-y-1/2 muted hover:text-slate-200">
+              <i data-lucide="calendar" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <button id="openStocksBtn" class="w-full md:w-[160px] bg-slate-800 border border-slate-600 px-2 py-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4"></i> Select Stocks
+        </button>
+
+        <button id="clearSelectedBtn" class="w-full md:w-[140px] bg-slate-800 border border-slate-600 px-2 py-2 rounded-lg text-[11px] font-bold">
+          Clear Selected
+        </button>
+
+        <button id="runBtn" class="w-full md:flex-1 bg-indigo-600 px-3 py-2 rounded-lg font-bold text-[11px] flex items-center justify-center gap-2">
+          <i data-lucide="play" class="w-4 h-4"></i> Run Backtest
+        </button>
+      </div>
+
+      <div class="mt-3">
+        <div class="flex items-center justify-between">
+          <div class="text-[10px] muted">Selected Stocks</div>
+          <div id="selectedCount" class="text-[10px] muted">0 selected</div>
+        </div>
+        <div id="symbolsBox" class="flex flex-wrap gap-2 mt-2 max-h-28 overflow-y-auto p-2 bg-slate-950 rounded-lg"></div>
+      </div>
+
+      <div class="mt-2 text-[10px] muted">
+        Risk: <span class="font-bold text-slate-200">₹1000 per trade</span> • Max SL: <span class="font-bold text-slate-200">0.5% of entry</span>
+      </div>
+    </div>
+
+    <!-- Output summary + Toggle buttons -->
+    <div class="card rounded-2xl p-3 w-full">
+      <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="font-bold text-xs flex items-center gap-2 whitespace-nowrap">
+            <i data-lucide="bar-chart-3" class="w-4 h-4"></i> Output
+          </h2>
+
+          <div class="flex items-center gap-2">
+            <button id="btnStockwise" class="text-[10px] px-3 py-1 rounded border border-emerald-500 text-emerald-400 bg-emerald-900/20 font-bold whitespace-nowrap">
+              Stockwise
+            </button>
+            <button id="btnDatewise" class="text-[10px] px-3 py-1 rounded border border-slate-600 text-slate-200 bg-slate-800 font-bold whitespace-nowrap">
+              Datewise
+            </button>
+          </div>
+        </div>
+
+        <!-- UPDATED SUMMARY LINE: Win/Loss/Win% added -->
+        <div class="flex-1 text-[10px] muted truncate">
+          Trades: <span id="sumTrades" class="font-bold text-slate-200">0</span> |
+          Sym: <span id="sumSymbols" class="font-bold text-slate-200">0</span> |
+          G: <span id="sumGreen" class="font-bold text-emerald-400">0</span> |
+          R: <span id="sumRed" class="font-bold text-rose-400">0</span> |
+
+          Win: <span id="sumWin" class="font-bold text-emerald-400">0</span> |
+          Loss: <span id="sumLoss" class="font-bold text-rose-400">0</span> |
+          Win%: <span id="sumWinPct" class="font-bold text-slate-200">0.00%</span> |
+
+          Err: <span id="sumErr" class="font-bold text-slate-200">0</span> |
+          Total PnL: <span id="sumTotalPnl" class="font-bold text-slate-200">0.00</span> |
+          <span id="sumRange" class="font-bold text-slate-200">-</span>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button id="csvTradesBtn" class="text-[10px] bg-slate-800 px-3 py-1 rounded border border-slate-600 whitespace-nowrap">Trades CSV</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STOCKWISE VIEW -->
+    <div id="viewStockwise" class="card rounded-2xl p-3 overflow-hidden w-full">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-bold text-xs">Stock-wise Full Trade Report (grouped)</h2>
+        <div class="text-[10px] muted">Grouped by Symbol • Wrap enabled</div>
+      </div>
+      <div id="stockWiseWrap" class="space-y-3">
+        <div class="text-[10px] muted">No trades yet. Run backtest.</div>
+      </div>
+    </div>
+
+    <!-- DATEWISE VIEW -->
+    <div id="viewDatewise" class="card rounded-2xl p-3 overflow-hidden w-full hidden">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="font-bold text-xs">Date-wise Trade Report (all stocks per day)</h2>
+        <div class="text-[10px] muted">Each date → all trades + Total Capital Used</div>
+      </div>
+      <div id="dateWiseWrap" class="space-y-3">
+        <div class="text-[10px] muted">No trades yet. Run backtest.</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Credentials Modal -->
+  <div id="credModal" class="fixed inset-0 hidden items-center justify-center bg-black/60 p-3">
+    <div class="card rounded-2xl w-full max-w-2xl p-3">
+      <div class="flex items-center justify-between">
+        <div class="font-bold text-xs flex items-center gap-2">
+          <i data-lucide="key" class="w-4 h-4"></i> Dhan Credentials
+        </div>
+        <button id="closeCred" class="text-[10px] bg-slate-800 border border-slate-600 px-2 py-1 rounded">Close</button>
+      </div>
+
+      <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+        <input id="clientId" placeholder="Client ID" class="bg-slate-900 border border-slate-700 px-2 py-2 rounded-lg text-[11px]" />
+        <input id="accessToken" placeholder="Access Token" class="bg-slate-900 border border-slate-700 px-2 py-2 rounded-lg text-[11px]" />
+      </div>
+
+      <div class="mt-3 flex items-center justify-end gap-2">
+        <button id="saveBtn" class="bg-emerald-600 px-3 py-2 rounded-lg text-[11px] font-bold">Save Session</button>
+      </div>
+      <div class="mt-2 text-[10px] muted">Session save केल्यावर वर badge “Active” होईल.</div>
+    </div>
+  </div>
+
+  <!-- Stocks Modal -->
+  <div id="stocksModal" class="fixed inset-0 hidden items-center justify-center bg-black/60 p-3">
+    <div class="card rounded-2xl w-full max-w-5xl p-3">
+      <div class="flex items-center justify-between">
+        <div class="font-bold text-xs flex items-center gap-2">
+          <i data-lucide="layers" class="w-4 h-4"></i> Stock List / Page Selection
+        </div>
+        <button id="closeStocks" class="text-[10px] bg-slate-800 border border-slate-600 px-2 py-1 rounded">Close</button>
+      </div>
+
+      <div class="mt-3 flex flex-col md:flex-row gap-2 md:items-center">
+        <input id="stocksSearch" placeholder="Search symbol (ex: TATA, RELI, BANK)..." class="flex-1 bg-slate-900 border border-slate-700 px-2 py-2 rounded-lg text-[11px]" />
+        <button id="markAllBtn" class="text-[10px] bg-emerald-600 px-3 py-2 rounded-lg font-bold">✅ Mark All (Filtered)</button>
+        <button id="unmarkAllBtn" class="text-[10px] bg-rose-600 px-3 py-2 rounded-lg font-bold">❌ Unmark All (Filtered)</button>
+        <button id="addPageBtn" class="text-[10px] bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg font-bold">+ Add This Page</button>
+        <button id="removePageBtn" class="text-[10px] bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg font-bold">- Remove This Page</button>
+      </div>
+
+      <div class="mt-2 flex items-center justify-between">
+        <div class="text-[10px] muted">Showing <span id="stocksShowing">0</span> / <span id="stocksTotal">0</span> (paged)</div>
+        <div class="text-[10px] muted">Selected: <span id="modalSelectedCount">0</span></div>
+      </div>
+
+      <div id="stocksList" class="mt-3 max-h-[52vh] overflow-y-auto p-2 bg-slate-950 rounded-lg"></div>
+
+      <div class="mt-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="prevPageBtn" class="text-[10px] bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg font-bold">◀ Prev</button>
+          <div class="text-[10px] muted">Page <span id="pageNow">1</span> / <span id="pageTotal">1</span></div>
+          <button id="nextPageBtn" class="text-[10px] bg-slate-800 border border-slate-600 px-3 py-2 rounded-lg font-bold">Next ▶</button>
+        </div>
+        <div id="pageButtons" class="flex flex-wrap gap-2 justify-start md:justify-end"></div>
+      </div>
+
+      <div class="mt-2 text-[10px] muted">Use: Search → page buttons (1..9 window) → “Add This Page” (50/page)</div>
+    </div>
+  </div>
+
+<script>
+  lucide.createIcons();
+
+  let allSymbols = [];
+  let selectedSymbols = new Set();
+
+  let tradesData = [];
+  let meta = {};
+  let errors = [];
+
+  const PAGE_SIZE = 50;
+  let page = 1;
+  let filteredSymbols = [];
+
+  const num = (x, d=0) => {
+    const v = Number(x);
+    if (!Number.isFinite(v)) return d;
+    return v;
+  };
+
+  const moneyCompact = (x) => {
+    const v = num(x, 0);
+    if (v >= 1e7) return "₹" + (v/1e7).toFixed(2) + "Cr";
+    if (v >= 1e5) return "₹" + (v/1e5).toFixed(2) + "L";
+    if (v >= 1e3) return "₹" + (v/1e3).toFixed(2) + "K";
+    return "₹" + v.toFixed(0);
+  };
+
+  const px = (x) => {
+    const v = num(x, 0);
+    return (v || v === 0) ? v.toFixed(2) : "";
+  };
+
+  function setDefaults() {
+    // set as you like
+    document.getElementById('startDate').value = "2025-12-01";
+    document.getElementById('endDate').value   = "2026-01-04";
+  }
+
+  const updateSessionBadge = async () => {
+    const res = await axios.get('/api/session');
+    const b = document.getElementById('sessionBadge');
+    if(res.data.ok) {
+      b.innerText="Active";
+      b.className="text-[10px] px-2 py-1 rounded-full border border-emerald-500 text-emerald-500";
+    } else {
+      b.innerText="No Session";
+      b.className="text-[10px] px-2 py-1 rounded-full border border-slate-600 muted";
+    }
+  };
+
+  // View toggle
+  const viewStockwise = document.getElementById("viewStockwise");
+  const viewDatewise = document.getElementById("viewDatewise");
+  const btnStockwise = document.getElementById("btnStockwise");
+  const btnDatewise = document.getElementById("btnDatewise");
+
+  const setActiveBtn = (which) => {
+    if (which === "stock") {
+      btnStockwise.className = "text-[10px] px-3 py-1 rounded border border-emerald-500 text-emerald-400 bg-emerald-900/20 font-bold whitespace-nowrap";
+      btnDatewise.className = "text-[10px] px-3 py-1 rounded border border-slate-600 text-slate-200 bg-slate-800 font-bold whitespace-nowrap";
+    } else {
+      btnDatewise.className = "text-[10px] px-3 py-1 rounded border border-emerald-500 text-emerald-400 bg-emerald-900/20 font-bold whitespace-nowrap";
+      btnStockwise.className = "text-[10px] px-3 py-1 rounded border border-slate-600 text-slate-200 bg-slate-800 font-bold whitespace-nowrap";
+    }
+  };
+
+  const showStockwise = () => { viewStockwise.classList.remove("hidden"); viewDatewise.classList.add("hidden"); setActiveBtn("stock"); };
+  const showDatewise = () => { viewDatewise.classList.remove("hidden"); viewStockwise.classList.add("hidden"); setActiveBtn("date"); };
+
+  btnStockwise.onclick = showStockwise;
+  btnDatewise.onclick = showDatewise;
+
+  // Selected chips
+  const renderSelectedChips = () => {
+    const box = document.getElementById('symbolsBox');
+    const arr = Array.from(selectedSymbols);
+    document.getElementById('selectedCount').innerText = `${arr.length} selected`;
+    if (!arr.length) {
+      box.innerHTML = `<div class="text-[10px] muted">No stocks selected. Click “Select Stocks”.</div>`;
+      return;
+    }
+    box.innerHTML = arr.map(s => `
+      <span class="flex items-center gap-2 bg-slate-900 px-2 py-1 rounded text-[10px]">
+        <span class="font-bold">${s}</span>
+        <button class="muted hover:text-rose-300" title="Remove" data-remove="${s}">✕</button>
+      </span>
+    `).join('');
+  };
+
+  document.addEventListener('click', (e) => {
+    const rm = e.target?.getAttribute?.('data-remove');
+    if (rm) {
+      selectedSymbols.delete(rm);
+      renderSelectedChips();
+      updateModalSelectedCount();
+      renderStocksList();
+    }
+  });
+
+  const loadSymbols = async () => {
+    const res = await axios.get('/api/symbols');
+    allSymbols = res.data.symbols || [];
+    filteredSymbols = allSymbols.slice();
+    renderSelectedChips();
+    updateStocksMeta();
+  };
+
+  // Credentials modal
+  const credModal = document.getElementById('credModal');
+  document.getElementById('openCredBtn').onclick = () => {
+    credModal.classList.remove('hidden'); credModal.classList.add('flex');
+    lucide.createIcons();
+    document.getElementById('clientId').focus();
+  };
+  document.getElementById('closeCred').onclick = () => { credModal.classList.add('hidden'); credModal.classList.remove('flex'); };
+  credModal.addEventListener('click', (e) => { if (e.target === credModal) { credModal.classList.add('hidden'); credModal.classList.remove('flex'); } });
+
+  document.getElementById('saveBtn').onclick = async () => {
+    const client_id = document.getElementById('clientId').value.trim();
+    const access_token = document.getElementById('accessToken').value.trim();
+    try {
+      await axios.post('/api/session', {client_id, access_token});
+      await updateSessionBadge();
+      alert("Session Saved!");
+      credModal.classList.add('hidden'); credModal.classList.remove('flex');
+    } catch (e) {
+      alert("Save error: " + (e.response?.data?.detail || e.message));
+    }
+  };
+
+  // Clear selected
+  document.getElementById('clearSelectedBtn').onclick = () => {
+    selectedSymbols.clear();
+    renderSelectedChips();
+    updateModalSelectedCount();
+    renderStocksList();
+  };
+
+  // Stocks modal
+  const stocksModal = document.getElementById('stocksModal');
+  const stocksList = document.getElementById('stocksList');
+  const stocksSearch = document.getElementById('stocksSearch');
+  const pageButtons = document.getElementById('pageButtons');
+
+  document.getElementById('openStocksBtn').onclick = () => {
+    stocksModal.classList.remove('hidden'); stocksModal.classList.add('flex');
+    page = 1;
+    applyStockFilter();
+    renderStocksList();
+    lucide.createIcons();
+    stocksSearch.focus();
+  };
+  document.getElementById('closeStocks').onclick = () => { stocksModal.classList.add('hidden'); stocksModal.classList.remove('flex'); };
+  stocksModal.addEventListener('click', (e) => { if (e.target === stocksModal) { stocksModal.classList.add('hidden'); stocksModal.classList.remove('flex'); } });
+
+  const updateModalSelectedCount = () => { document.getElementById('modalSelectedCount').innerText = String(selectedSymbols.size); };
+  const updateStocksMeta = () => { document.getElementById('stocksTotal').innerText = String(allSymbols.length); };
+
+  const applyStockFilter = () => {
+    const q = (stocksSearch.value || "").trim().toUpperCase();
+    filteredSymbols = q ? allSymbols.filter(s => s.includes(q)) : allSymbols.slice();
+    page = 1;
+    renderStocksList();
+  };
+  stocksSearch.addEventListener('input', applyStockFilter);
+
+  const totalPages = () => Math.max(1, Math.ceil(filteredSymbols.length / PAGE_SIZE));
+  const getPageSlice = () => {
+    const start = (page - 1) * PAGE_SIZE;
+    const end = Math.min(start + PAGE_SIZE, filteredSymbols.length);
+    return filteredSymbols.slice(start, end);
+  };
+
+  const renderPageButtons = () => {
+    const tp = totalPages();
+    const maxBtns = 9;
+
+    let start = Math.max(1, page - Math.floor(maxBtns / 2));
+    let end = start + maxBtns - 1;
+    if (end > tp) { end = tp; start = Math.max(1, end - maxBtns + 1); }
+
+    const btns = [];
+    for (let p = start; p <= end; p++) {
+      const active = (p === page) ? "pgbtn-active" : "";
+      btns.push(`
+        <button data-gopage="${p}" class="pgbtn ${active} text-[10px] bg-slate-900/40 hover:bg-slate-900 border px-3 py-2 rounded-lg font-bold">
+          ${p}
+        </button>
+      `);
+    }
+    pageButtons.innerHTML = btns.join('');
+
+    pageButtons.querySelectorAll('button[data-gopage]').forEach(b => {
+      b.onclick = () => {
+        const p = Number(b.getAttribute('data-gopage'));
+        if (!Number.isFinite(p)) return;
+        page = Math.min(Math.max(1, p), tp);
+        renderStocksList();
+      };
+    });
+  };
+
+  const renderStocksList = () => {
+    const tp = totalPages();
+    if (page > tp) page = tp;
+    if (page < 1) page = 1;
+
+    const slice = getPageSlice();
+
+    document.getElementById('pageNow').innerText = String(page);
+    document.getElementById('pageTotal').innerText = String(tp);
+    document.getElementById('stocksShowing').innerText = String(slice.length);
+    updateModalSelectedCount();
+    renderPageButtons();
+
+    if (!slice.length) {
+      stocksList.innerHTML = `<div class="text-[11px] muted p-2">No symbols match this search.</div>`;
+      return;
+    }
+
+    stocksList.innerHTML = slice.map(s => {
+      const checked = selectedSymbols.has(s) ? "checked" : "";
+      return `
+        <label class="flex items-center justify-between gap-2 bg-slate-900/60 px-2 py-2 rounded mb-1 text-[11px]">
+          <div class="flex items-center gap-2">
+            <input type="checkbox" data-sym="${s}" class="sym-chk" ${checked}>
+            <span class="font-bold">${s}</span>
+          </div>
+          <span class="muted text-[10px]">NSE_EQ</span>
+        </label>
+      `;
+    }).join('');
+
+    document.querySelectorAll('.sym-chk').forEach(chk => {
+      chk.onchange = () => {
+        const sym = chk.getAttribute('data-sym');
+        if (!sym) return;
+        if (chk.checked) selectedSymbols.add(sym);
+        else selectedSymbols.delete(sym);
+        renderSelectedChips();
+        updateModalSelectedCount();
+      };
+    });
+  };
+
+  document.getElementById('prevPageBtn').onclick = () => { page = Math.max(1, page - 1); renderStocksList(); };
+  document.getElementById('nextPageBtn').onclick = () => { page = Math.min(totalPages(), page + 1); renderStocksList(); };
+
+  const markAllFiltered = () => { filteredSymbols.forEach(s => selectedSymbols.add(s)); renderSelectedChips(); updateModalSelectedCount(); renderStocksList(); };
+  const unmarkAllFiltered = () => { filteredSymbols.forEach(s => selectedSymbols.delete(s)); renderSelectedChips(); updateModalSelectedCount(); renderStocksList(); };
+  document.getElementById('markAllBtn').onclick = markAllFiltered;
+  document.getElementById('unmarkAllBtn').onclick = unmarkAllFiltered;
+
+  const addThisPage = () => { getPageSlice().forEach(s => selectedSymbols.add(s)); renderSelectedChips(); updateModalSelectedCount(); renderStocksList(); };
+  const removeThisPage = () => { getPageSlice().forEach(s => selectedSymbols.delete(s)); renderSelectedChips(); updateModalSelectedCount(); renderStocksList(); };
+  document.getElementById('addPageBtn').onclick = addThisPage;
+  document.getElementById('removePageBtn').onclick = removeThisPage;
+
+  const openDatePicker = (inputId) => {
+    const el = document.getElementById(inputId);
+    if (!el) return;
+    try { if (typeof el.showPicker === "function") el.showPicker(); else el.focus(); }
+    catch { el.focus(); }
+  };
+  document.getElementById('startDateBtn').onclick = () => openDatePicker('startDate');
+  document.getElementById('endDateBtn').onclick = () => openDatePicker('endDate');
+
+  const setRunning = (isRunning) => {
+    const btn = document.getElementById('runBtn');
+    btn.disabled = isRunning;
+    if (isRunning) {
+      btn.innerHTML = `
+        <svg class="w-4 h-4 spin" viewBox="0 0 24 24" fill="none">
+          <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" opacity="0.25"></circle>
+          <path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3"></path>
+        </svg>
+        Backtesting...
+      `;
+    } else {
+      btn.innerHTML = `<i data-lucide="play" class="w-4 h-4"></i> Run Backtest`;
+      lucide.createIcons();
+    }
+  };
+
+  document.getElementById('runBtn').onclick = async () => {
+    const symbols = Array.from(selectedSymbols);
+    if (!symbols.length) { alert("Select at least 1 stock (Select Stocks → Add This Page / Mark All)."); return; }
+
+    const payload = {
+      start_date: document.getElementById('startDate').value,
+      end_date: document.getElementById('endDate').value,
+      symbols: symbols
+    };
+
+    setRunning(true);
+    try {
+      const res = await axios.post('/api/backtest', payload);
+      tradesData = res.data.trades || [];
+      meta = res.data.meta || {};
+      errors = res.data.errors || [];
+
+      renderStockWiseTrades();
+      renderDateWiseTrades();
+      renderSummary();
+
+      showStockwise();
+    } catch(e) {
+      alert("Backtest Error: " + (e.response?.data?.detail || e.message));
+    }
+    setRunning(false);
+  };
+
+  // ✅ UPDATED: Win / Loss / Win% added
+  const renderSummary = () => {
+    const trows = tradesData.length;
+    const symCount = (meta.symbols_requested || 0);
+
+    let green = 0, red = 0;
+    let win = 0, loss = 0;
+
+    const totalPnl = tradesData.reduce((acc, r) => acc + num(r.pnl, 0), 0);
+
+    tradesData.forEach(r => {
+      // Signal counts
+      if ((r.sig || "") === "G") green++;
+      if ((r.sig || "") === "R") red++;
+
+      // Profit/Loss counts (PnL based)
+      const p = num(r.pnl, 0);
+      if (p > 0) win++;
+      else if (p < 0) loss++;
+      // p == 0 -> ignore
+    });
+
+    const decided = win + loss;
+    const winPct = decided > 0 ? (win / decided) * 100 : 0;
+
+    document.getElementById('sumTrades').innerText = trows;
+    document.getElementById('sumSymbols').innerText = symCount;
+    document.getElementById('sumGreen').innerText = green;
+    document.getElementById('sumRed').innerText = red;
+    document.getElementById('sumErr').innerText = (errors || []).length;
+
+    // New fields
+    document.getElementById('sumWin').innerText = win;
+    document.getElementById('sumLoss').innerText = loss;
+
+    const winPctEl = document.getElementById('sumWinPct');
+    winPctEl.innerText = winPct.toFixed(2) + "%";
+    winPctEl.className = `font-bold ${winPct >= 50 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+    const pnlEl = document.getElementById('sumTotalPnl');
+    pnlEl.innerText = totalPnl.toFixed(2);
+    pnlEl.className = `font-bold ${totalPnl>=0 ? 'text-emerald-400' : 'text-rose-400'}`;
+
+    document.getElementById('sumRange').innerText = `${meta.start_date || "-"} → ${meta.end_date || "-"}`;
+  };
+
+  const sigDot = (sig) => {
+    if (sig === "G") return `<span class="dot dot-green" title="Green (LONG)"></span>`;
+    if (sig === "R") return `<span class="dot dot-red" title="Red (SHORT)"></span>`;
+    return "";
+  };
+
+  const groupBySymbol = (rows) => {
+    const out = {};
+    rows.forEach(r => {
+      const s = (r.symbol || "").toUpperCase();
+      if (!s) return;
+      if (!out[s]) out[s] = [];
+      out[s].push(r);
+    });
+    Object.keys(out).forEach(s => {
+      out[s].sort((a,b) => {
+        const da = (a.date||"");
+        const db = (b.date||"");
+        if (da !== db) return da < db ? -1 : 1;
+        const ta = (a.signal_time||"");
+        const tb = (b.signal_time||"");
+        return ta < tb ? -1 : (ta>tb?1:0);
+      });
+    });
+    return out;
+  };
+
+  const groupByDate = (rows) => {
+    const out = {};
+    rows.forEach(r => {
+      const d = (r.date || "");
+      if (!d) return;
+      if (!out[d]) out[d] = [];
+      out[d].push(r);
+    });
+    Object.keys(out).forEach(d => {
+      out[d].sort((a,b) => {
+        const sa = (a.symbol||"");
+        const sb = (b.symbol||"");
+        if (sa !== sb) return sa < sb ? -1 : 1;
+        const ta = (a.signal_time||"");
+        const tb = (b.signal_time||"");
+        return ta < tb ? -1 : (ta>tb?1:0);
+      });
+    });
+    return out;
+  };
+
+  const renderStockWiseTrades = () => {
+    const wrap = document.getElementById('stockWiseWrap');
+    if (!tradesData.length) {
+      wrap.innerHTML = `<div class="text-[10px] muted">No trades yet. Run backtest.</div>`;
+      return;
+    }
+
+    const grouped = groupBySymbol(tradesData);
+    const symbolsSorted = Object.keys(grouped).sort();
+
+    wrap.innerHTML = symbolsSorted.map(sym => {
+      const rows = grouped[sym] || [];
+      const totalPnl = rows.reduce((acc,r)=> acc + num(r.pnl,0), 0);
+
+      return `
+        <div class="bg-slate-950/40 border border-slate-800 rounded-2xl p-3 overflow-hidden">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-xs">${sym}</span>
+              <span class="text-[10px] muted">Trades: ${rows.length}</span>
+            </div>
+            <div class="text-[10px] ${totalPnl>=0?'text-emerald-400':'text-rose-400'} font-bold">
+              Net PnL: ${totalPnl.toFixed(2)}
+            </div>
+          </div>
+
+          <div class="w-full">
+            <table class="wraptable text-[10px]">
+              <thead class="bg-slate-900 text-slate-400">
+                <tr>
+                  <th class="p-2 text-left">Date</th>
+                  <th class="p-2 text-left">Signal</th>
+                  <th class="p-2 text-left">Entry</th>
+                  <th class="p-2 text-left">SL</th>
+                  <th class="p-2 text-left">TR SL</th>
+                  <th class="p-2 text-left">Exit</th>
+                  <th class="p-2 text-left">Reason</th>
+                  <th class="p-2 text-left">Qty</th>
+                  <th class="p-2 text-left">PnL</th>
+                  <th class="p-2 text-left">Volume SMA</th>
+                  <th class="p-2 text-left">Vol Multi</th>
+                  <th class="p-2 text-left">VolPrice</th>
+                  <th class="p-2 text-left">Cdl%</th>
+                  <th class="p-2 text-left">PDH-PDL%</th>
+                  <th class="p-2 text-left">%Chg</th>
+                  <th class="p-2 text-left">Capital</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => {
+                  const pnl = num(r.pnl,0);
+                  const vSma = num(r.volume_sma ?? r.vol_sma_1875,0).toFixed(2);
+                  const vMult = num(r.volume_multiplier ?? r.vol_mult,0).toFixed(4);
+                  const vPrice = moneyCompact(num(r.volume_price,0));
+                  const cPct = num(r.candle_size_pct,0).toFixed(3);
+                  const gapPct = num(r.pdh_pdl_gap_pct, 0).toFixed(3);
+                  const pcg = num(r.pct_change,0).toFixed(4);
+                  const cap = num(r.capital_used, 0);
+
+                  return `
+                    <tr class="hover:bg-slate-900/40">
+                      <td class="p-2">${r.date||""}</td>
+                      <td class="p-2">${r.signal_time||""} ${sigDot(r.sig||"")}</td>
+                      <td class="p-2">${px(r.entry)}<div class="muted text-[9px]">${r.entry_time||""}</div></td>
+                      <td class="p-2">${px(r.sl)}</td>
+                      <td class="p-2">${px(r.tr_sl)}</td>
+                      <td class="p-2">${px(r.exit)}<div class="muted text-[9px]">${r.exit_time||""}</div></td>
+                      <td class="p-2">${r.exit_reason||""}</td>
+                      <td class="p-2">${r.qty||0}</td>
+                      <td class="p-2 ${pnl>=0?'text-emerald-400':'text-rose-400'} font-bold">${pnl.toFixed(2)}</td>
+                      <td class="p-2">${vSma}</td>
+                      <td class="p-2">${vMult}x</td>
+                      <td class="p-2">${vPrice}</td>
+                      <td class="p-2">${cPct}%</td>
+                      <td class="p-2">${gapPct}%</td>
+                      <td class="p-2 ${num(r.pct_change,0)>=0?'text-emerald-400':'text-rose-400'}">${pcg}%</td>
+                      <td class="p-2">${moneyCompact(cap)}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }).join("");
+  };
+
+  const renderDateWiseTrades = () => {
+    const wrap = document.getElementById('dateWiseWrap');
+    if (!tradesData.length) {
+      wrap.innerHTML = `<div class="text-[10px] muted">No trades yet. Run backtest.</div>`;
+      return;
+    }
+
+    const grouped = groupByDate(tradesData);
+    const datesSorted = Object.keys(grouped).sort();
+
+    wrap.innerHTML = datesSorted.map(d => {
+      const rows = grouped[d] || [];
+      const totalPnl = rows.reduce((acc,r)=> acc + num(r.pnl,0), 0);
+      const totalCap = rows.reduce((acc,r)=> acc + num(r.capital_used,0), 0);
+
+      return `
+        <div class="bg-slate-950/40 border border-slate-800 rounded-2xl p-3 overflow-hidden">
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-3">
+              <span class="font-bold text-xs">${d}</span>
+              <span class="text-[10px] muted">Trades: ${rows.length}</span>
+              <span class="text-[10px] muted">Capital Used: <span class="font-bold text-slate-200">${moneyCompact(totalCap)}</span></span>
+            </div>
+            <div class="text-[10px] ${totalPnl>=0?'text-emerald-400':'text-rose-400'} font-bold">
+              Net PnL: ${totalPnl.toFixed(2)}
+            </div>
+          </div>
+
+          <div class="w-full">
+            <table class="wraptable text-[10px]">
+              <thead class="bg-slate-900 text-slate-400">
+                <tr>
+                  <th class="p-2 text-left">Symbol</th>
+                  <th class="p-2 text-left">Signal</th>
+                  <th class="p-2 text-left">Entry</th>
+                  <th class="p-2 text-left">SL</th>
+                  <th class="p-2 text-left">TR SL</th>
+                  <th class="p-2 text-left">Exit</th>
+                  <th class="p-2 text-left">Reason</th>
+                  <th class="p-2 text-left">Qty</th>
+                  <th class="p-2 text-left">PnL</th>
+                  <th class="p-2 text-left">Capital</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rows.map(r => {
+                  const pnl = num(r.pnl,0);
+                  const cap = num(r.capital_used,0);
+                  return `
+                    <tr class="hover:bg-slate-900/40">
+                      <td class="p-2 font-bold">${r.symbol||""}</td>
+                      <td class="p-2">${r.signal_time||""} ${sigDot(r.sig||"")}</td>
+                      <td class="p-2">${px(r.entry)}</td>
+                      <td class="p-2">${px(r.sl)}</td>
+                      <td class="p-2">${px(r.tr_sl)}</td>
+                      <td class="p-2">${px(r.exit)}</td>
+                      <td class="p-2">${r.exit_reason||""}</td>
+                      <td class="p-2">${r.qty||0}</td>
+                      <td class="p-2 ${pnl>=0?'text-emerald-400':'text-rose-400'} font-bold">${pnl.toFixed(2)}</td>
+                      <td class="p-2">${moneyCompact(cap)}</td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }).join("");
+  };
+
+  // CSV helper
+  const csvCell = (v) => {
+    const s = String(v ?? "");
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g,'""')}"`;
+    return s;
+  };
+
+  document.getElementById('csvTradesBtn').onclick = () => {
+    const headers = ["Date","Signal Time","Symbol","Sig","Entry","Entry Time","SL","TR SL","Exit","Exit Time","Exit Reason","Qty","PnL","Volume SMA","Vol Multi","Vol Price","Cdl %","PDH-PDL %","% Chg","Capital Used"];
+    const rows = tradesData.map(r => [
+      r.date || "",
+      r.signal_time || "",
+      r.symbol || "",
+      r.sig || "",
+      num(r.entry, 0),
+      r.entry_time || "",
+      num(r.sl, 0),
+      num(r.tr_sl, 0),
+      num(r.exit, 0),
+      r.exit_time || "",
+      r.exit_reason || "",
+      r.qty || 0,
+      num(r.pnl, 0),
+      num(r.volume_sma ?? r.vol_sma_1875, 0),
+      num(r.volume_multiplier ?? r.vol_mult, 0),
+      num(r.volume_price, 0),
+      num(r.candle_size_pct, 0),
+      num(r.pdh_pdl_gap_pct, 0),
+      num(r.pct_change, 0),
+      num(r.capital_used, 0)
+    ]);
+
+    const csv = [
+      headers.map(csvCell).join(","),
+      ...rows.map(row => row.map(csvCell).join(","))
+    ].join("\n");
+
+    const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(csv);
+    const link = document.createElement("a");
+    link.setAttribute("href", csvContent);
+    link.setAttribute("download", "trades_report.csv");
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
+  // INIT
+  setDefaults();
+  loadSymbols();
+  updateSessionBadge();
+  showStockwise();
+  lucide.createIcons();
+</script>
+</body>
+</html>
